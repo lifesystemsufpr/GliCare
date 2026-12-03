@@ -17,7 +17,8 @@ registerHooks({
   },
 });
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.test/api';
-const { buildReport } = await import('../src/features/reports/services/report-model.ts');
+process.env.TZ = 'America/Sao_Paulo';
+const { buildReport, groupReportRowsByLocalDay } = await import('../src/features/reports/services/report-model.ts');
 const { toDashboardSummary } = await import('../src/features/dashboard/services/dashboard-model.ts');
 const { reportHtml, escapeHtml } = await import('../src/features/reports/services/report-html.ts');
 const { exportPdf } = await import('../src/features/reports/services/report-export-core.ts');
@@ -41,6 +42,29 @@ const dashboardApi = (total = 1) => ({
 });
 const dashboard = (total = 1) => toDashboardSummary(dashboardApi(total));
 const records = [i('i'), g('g')];
+
+test('agrupa pelo dia local mesmo quando a data local difere do dia UTC', () => {
+  const rows = [
+    { ...g('late'), dateTime: '2026-01-02T02:30:00.000Z' },
+    { ...i('early'), dateTime: '2026-01-02T01:30:00.000Z' },
+    { ...g('next'), dateTime: '2026-01-02T03:30:00.000Z' },
+  ].map((record) => buildReport([record], dashboard(), period, now).rows[0]);
+  const groups = groupReportRowsByLocalDay(rows);
+
+  assert.deepEqual(groups.map((group) => group.date.toLocaleDateString('en-CA')), ['2026-01-02', '2026-01-01']);
+  assert.deepEqual(groups[1].rows.map((row) => row.id), ['glucose:late', 'insulin:early']);
+  assert.equal(groups[1].rows[0].occurredAt.slice(0, 10), '2026-01-02');
+});
+
+test('ordena grupos em ordem decrescente sem reordenar ou perder registros', () => {
+  const rows = [g('older-late', 1), i('newer-first', 3), g('older-first', 1), i('newer-second', 3), g('middle', 2)]
+    .map((record) => buildReport([record], dashboard(), period, now).rows[0]);
+  const groups = groupReportRowsByLocalDay(rows);
+
+  assert.deepEqual(groups.map((group) => group.date.getDate()), [3, 2, 1]);
+  assert.deepEqual(groups.flatMap((group) => group.rows.map((row) => row.id)), rows.map((row) => row.id));
+  assert.equal(groups.reduce((count, group) => count + group.rows.length, 0), rows.length);
+});
 
 test('mantém a ordem da API e evita colisão de IDs entre tipos', () => {
   const result = buildReport([i('same'), g('same')], dashboard(), period, now);
@@ -123,6 +147,13 @@ function ports(overrides = {}) {
     remove: async () => { events.push('remove'); }, ...overrides,
   } };
 }
+test('dispensa do seletor de compartilhamento conclui sem erro e limpa o PDF', async () => {
+  const events = [];
+  const p = ports({ share: async () => { events.push('dismissed'); } });
+  await assert.doesNotReject(exportPdf('<html/>', p.io));
+  assert.deepEqual(p.events, ['available', 'generate', 'remove']);
+  assert.deepEqual(events, ['dismissed']);
+});
 test('PDF verifica disponibilidade, gera, compartilha e limpa o cache', async () => {
   const p = ports(); await exportPdf('<html/>', p.io);
   assert.deepEqual(p.events, ['available', 'generate', 'share', 'remove']);

@@ -12,7 +12,7 @@ import { displayDay, periodDays, periodInput, presetPeriod, type Period } from '
 import { loadReport } from '../services/report-service';
 import { reportHtml } from '../services/report-html';
 import { exportReport } from '../services/report-export';
-import type { Report } from '../services/report-model';
+import { groupReportRowsByLocalDay, type Report } from '../services/report-model';
 
 export function ReportsScreen() {
   const { user } = useAuth();
@@ -82,10 +82,15 @@ export function ReportsScreen() {
       <Text>O PDF inclui todos os registros e observações deste período.</Text>
       <AppButton title={Platform.OS === 'web' ? 'Imprimir / salvar PDF' : 'Gerar e compartilhar PDF'} loading={exporting} onPress={share} />
       {exportError ? <Text accessibilityRole="alert" style={{ color: colors.error }}>{exportError}</Text> : null}
-      {report.rows.length === 0 ? <Text>Nenhum registro no período selecionado.</Text> : report.rows.slice(0, visible).map((row) => <View key={row.id} style={{ padding: 16, gap: 5, backgroundColor: colors.white, borderRadius: 12 }}>
-        <Text style={{ fontSize: 17, fontWeight: '600' }}>{row.kind} · {row.value}</Text>
-        <Text>{formatDateTime(row.occurredAt)}</Text><Text>{row.detail}</Text>
-        {row.notes ? <Text>{row.notes}</Text> : null}
+      {report.rows.length === 0 ? <Text>Nenhum registro no período selecionado.</Text> : groupReportRowsByLocalDay(report.rows.slice(0, visible)).map((group) => <View key={group.date.toISOString()} style={{ gap: 8 }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: colors.text, paddingHorizontal: 2 }}>
+          {group.date.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
+        </Text>
+        {group.rows.map((row) => <View key={row.id} style={{ padding: 16, gap: 5, backgroundColor: colors.white, borderRadius: 12 }}>
+          <Text style={{ fontSize: 17, fontWeight: '600' }}>{row.kind} · {row.value}</Text>
+          <Text>{formatDateTime(row.occurredAt)}</Text><Text>{row.detail}</Text>
+          {row.notes ? <Text>{row.notes}</Text> : null}
+        </View>)}
       </View>)}
       {report.rows.length > visible ? <AppButton title="Mostrar mais registros" variant="secondary" onPress={() => setVisible((value) => value + 20)} /> : null}
     </> : null}

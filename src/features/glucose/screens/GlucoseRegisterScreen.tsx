@@ -191,7 +191,6 @@ export function GlucoseRegisterScreen() {
                 placeholder="Ex: 105"
                 placeholderTextColor={colors.gray400}
                 keyboardType="decimal-pad"
-                maxLength={6}
                 editable={!saving}
                 style={styles.glucoseTextInput}
               />

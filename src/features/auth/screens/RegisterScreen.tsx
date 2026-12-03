@@ -268,20 +268,6 @@ const styles =
     loginButton: {
       marginTop: spacing.sm,
     },
-    emergencyCard: {
-  width: '100%',
-
-  backgroundColor: colors.blueTintLight,
-
-  borderWidth: 1,
-  borderColor: colors.blueBorderSoft,
-  borderRadius: 16,
-
-  padding: spacing.md,
-
-  marginTop: spacing.sm,
-  marginBottom: spacing.xl,
-},
 
 sectionTitle: {
   color: colors.text,

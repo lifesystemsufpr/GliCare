@@ -15,10 +15,33 @@ export type ApiRecord = {
 export type ReportRow = {
   id: string; kind: 'Glicemia' | 'Insulina'; occurredAt: string; value: string; detail: string; notes: string;
 };
+export type ReportRowGroup = { date: Date; rows: ReportRow[] };
 export type ReportSummary = {
   measurements: number; applications: number; mean: number | null; min: number | null; max: number | null;
 };
 export type Report = { period: Period; generatedAt: string; summary: ReportSummary; rows: ReportRow[] };
+
+function localDayKey(value: string): number {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new Error('A API retornou um histórico inválido.');
+  return date.getFullYear() * 10_000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+/** Groups rows by the device's local calendar day, keeping source order within each day. */
+export function groupReportRowsByLocalDay(rows: ReportRow[]): ReportRowGroup[] {
+  const groups = new Map<number, ReportRowGroup>();
+  for (const row of rows) {
+    const key = localDayKey(row.occurredAt);
+    let group = groups.get(key);
+    if (!group) {
+      const timestamp = new Date(row.occurredAt);
+      group = { date: new Date(timestamp.getFullYear(), timestamp.getMonth(), timestamp.getDate()), rows: [] };
+      groups.set(key, group);
+    }
+    group.rows.push(row);
+  }
+  return [...groups.entries()].sort(([left], [right]) => right - left).map(([, group]) => group);
+}
 
 function invalid(): never {
   throw new Error('A API retornou um histórico inválido.');

@@ -21,8 +21,8 @@ export type GlucoseForm = {
 export function glucoseToApi(form: GlucoseForm, now = Date.now()) {
   const normalized = form.value.trim().replace(',', '.');
   const value = Number(normalized);
-  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized) || !Number.isFinite(value) || value <= 0 || value > 999.99) {
-    throw new Error('Informe uma glicemia maior que zero e até 999,99 mg/dL, com até duas casas decimais.');
+  if (!/^\d+(?:\.\d{1,2})?$/.test(normalized) || !Number.isFinite(value) || value <= 0) {
+    throw new Error('Informe uma glicemia maior que zero, com até duas casas decimais.');
   }
   if (!Number.isFinite(form.measuredAt.getTime()) || form.measuredAt.getTime() > now) {
     throw new Error('Informe uma data e hora válidas, que não estejam no futuro.');

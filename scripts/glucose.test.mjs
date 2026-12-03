@@ -42,12 +42,15 @@ test('os sete momentos possuem mapeamento correto', () => {
   for (const moment of Object.keys(momentToApi)) assert.equal(glucoseToApi({ ...form, moment }).momento, momentToApi[moment]);
   assert.throws(() => glucoseToApi({ ...form, moment: 'invalid' }));
 });
-test('limites e precisão são validados sem arredondamento silencioso', () => {
-  for (const value of ['', '0', '-1', '1000', '999,999', 'Infinity', '1e2', '105 mg/dL']) {
+test('valor vazio, zero, negativos, texto, NaN e infinitos são rejeitados', () => {
+  for (const value of ['', '0', '-1', '-Infinity', 'NaN', 'Infinity', '1e2', '105 mg/dL']) {
     assert.throws(() => glucoseToApi({ ...form, value }), value);
   }
+});
+test('aceita decimais e inteiros altos sem limite máximo', () => {
   assert.equal(glucoseToApi({ ...form, value: '999,99' }).valor, 999.99);
   assert.equal(glucoseToApi({ ...form, value: '0.01' }).valor, 0.01);
+  assert.equal(glucoseToApi({ ...form, value: '123456789012345' }).valor, 123456789012345);
 });
 test('data inválida ou futura é recusada', () => {
   assert.throws(() => glucoseToApi({ ...form, measuredAt: new Date(NaN) }));

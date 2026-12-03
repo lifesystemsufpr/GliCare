@@ -56,7 +56,6 @@ export function DashboardScreen() {
   const measure = (value: number | null) => value == null ? '—' : value.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
   return <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.heading}>Dashboard</Text>
-    <Text>Resumo dos registros no período selecionado.</Text>
     <View style={styles.presets}>{([7, 30, 90] as const).map((days) => <View key={days} style={{ flex: 1 }}>
       <AppButton title={`${days} dias`} variant={selected === days ? 'primary' : 'secondary'} onPress={() => choose(days)} />
     </View>)}</View>
@@ -74,7 +73,6 @@ export function DashboardScreen() {
       </Text> : null}
       {summary.measurements === 0 ? <Text>Nenhuma medição de glicemia neste período.</Text> : <>
         <View style={styles.filter}>
-          <Text style={styles.subheading}>Faixas das medições</Text>
           <Text>Percentual das medições em cada faixa (mg/dL). Não representa tempo.</Text>
           {summary.bands.map((band) => <View key={band.key} style={{ gap: 5 }}>
             <Text>{band.label}: {band.count} · {band.percentage == null ? '—' : formatNumber(band.percentage) + '%'}</Text>
