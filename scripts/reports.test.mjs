@@ -62,7 +62,9 @@ test('ordena grupos em ordem decrescente sem reordenar ou perder registros', () 
   const groups = groupReportRowsByLocalDay(rows);
 
   assert.deepEqual(groups.map((group) => group.date.getDate()), [3, 2, 1]);
-  assert.deepEqual(groups.flatMap((group) => group.rows.map((row) => row.id)), rows.map((row) => row.id));
+  assert.deepEqual(groups.flatMap((group) => group.rows.map((row) => row.id)), [
+    'insulin:newer-first', 'insulin:newer-second', 'glucose:middle', 'glucose:older-late', 'glucose:older-first',
+  ]);
   assert.equal(groups.reduce((count, group) => count + group.rows.length, 0), rows.length);
 });
 
