@@ -1,5 +1,5 @@
 import { formatNumber, glucoseStatusLabels, type GlucoseStatus } from '../../../shared/format';
-import { periodDays, type DashboardSummary, type Period } from '../../dashboard/services/dashboard-model';
+import { aggregateDailyGlucose, periodDays, type DailyGlucoseStatistics, type DashboardSummary, type Period } from '../../dashboard/services/dashboard-model';
 import { momentLabels, type ApiMoment } from '../../glucose/services/glucose-contract';
 import { siteLabels, type ApiSite } from '../../insulin/services/insulin-contract';
 
@@ -19,7 +19,11 @@ export type ReportRowGroup = { date: Date; rows: ReportRow[] };
 export type ReportSummary = {
   measurements: number; applications: number; mean: number | null; min: number | null; max: number | null;
 };
-export type Report = { period: Period; generatedAt: string; summary: ReportSummary; rows: ReportRow[] };
+export type Report = {
+  period: Period; generatedAt: string; summary: ReportSummary; rows: ReportRow[];
+  /** Estatísticas diárias reutilizadas do mesmo modelo do Dashboard, em mg/dL. */
+  dailyGlucose: DailyGlucoseStatistics[];
+};
 
 function localDayKey(value: string): number {
   const date = new Date(value);
@@ -85,5 +89,6 @@ export function buildReport(records: ApiRecord[], dashboard: DashboardSummary, p
       min: dashboard.min?.value ?? null, max: dashboard.max?.value ?? null,
     },
     rows: records.map(toRow),
+    dailyGlucose: aggregateDailyGlucose(dashboard.readings),
   };
 }
