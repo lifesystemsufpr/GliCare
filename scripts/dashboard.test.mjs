@@ -17,7 +17,7 @@ registerHooks({
   },
 });
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.test/api';
-const { toDashboardSummary, presetPeriod, periodDays, periodInput, displayDay } = await import('../src/features/dashboard/services/dashboard-model.ts');
+const { toDashboardSummary, aggregateDailyGlucose, presetPeriod, periodDays, periodInput, displayDay } = await import('../src/features/dashboard/services/dashboard-model.ts');
 const { api } = await import('../src/shared/api/api.ts');
 const { loadDashboard } = await import('../src/features/dashboard/services/dashboard-service.ts');
 const now = new Date(2026, 10, 3, 12);
@@ -101,6 +101,60 @@ test('gráfico usa as medições da API na ordem recebida, sem agregar', () => {
   assert.deepEqual(result.readings.map((point) => [point.value, point.moment]), [[50, 'Jejum'], [260, 'Após o almoço']]);
   assert.deepEqual(toDashboardSummary(empty()).readings, []);
   assert.throws(() => toDashboardSummary({ ...full(), glicemiaAoLongoDoDia: [{ valor: 100, dataHora: 'x', momento: 'JEJUM' }] }));
+});
+test('estatísticas diárias de um registro retornam mínimo, mediana e máximo iguais', () => {
+  const stats = aggregateDailyGlucose([{ at: '2026-11-02T14:00:00.000Z', value: 107.25 }]);
+  assert.deepEqual(stats.map(({ minimum, median, maximum }) => [minimum, median, maximum]), [[107.25, 107.25, 107.25]]);
+});
+test('estatísticas diárias e rótulos do gráfico suportam valores positivos muito altos', async () => {
+  const value = 123456789012345;
+  const stats = aggregateDailyGlucose([{ at: '2026-11-02T14:00:00.000Z', value }]);
+  assert.deepEqual([stats[0].minimum, stats[0].median, stats[0].maximum], [value, value, value]);
+  const source = await import('node:fs/promises');
+  const chart = await source.readFile(new URL('../src/features/dashboard/components/DailyGlucoseStatisticsChart.tsx', import.meta.url), 'utf8');
+  assert.match(chart, /toExponential\(1\)/);
+});
+test('mediana ímpar e par usa valores centrais ordenados sem arredondamento', () => {
+  assert.equal(aggregateDailyGlucose([
+    { at: '2026-11-02T14:00:00Z', value: 180 }, { at: '2026-11-02T12:00:00Z', value: 70 },
+    { at: '2026-11-02T13:00:00Z', value: 100 },
+  ])[0].median, 100);
+  assert.equal(aggregateDailyGlucose([
+    { at: '2026-11-02T14:00:00Z', value: 180 }, { at: '2026-11-02T12:00:00Z', value: 70 },
+  ])[0].median, 125);
+});
+test('registros fora de ordem são agrupados e dias retornam em ordem cronológica', () => {
+  const stats = aggregateDailyGlucose([
+    { at: '2026-11-03T14:00:00Z', value: 150 }, { at: '2026-11-01T14:00:00Z', value: 90 },
+    { at: '2026-11-03T12:00:00Z', value: 100 },
+  ]);
+  assert.deepEqual(stats.map(({ date, minimum, median, maximum }) => [date, minimum, median, maximum]), [
+    ['2026-11-01', 90, 90, 90], ['2026-11-03', 100, 125, 150],
+  ]);
+});
+test('timestamps UTC e próximos da meia-noite são agrupados pela data local', () => {
+  const beforeMidnight = new Date(2026, 10, 1, 23, 59).toISOString();
+  const afterMidnight = new Date(2026, 10, 2, 0, 1).toISOString();
+  const stats = aggregateDailyGlucose([{ at: afterMidnight, value: 130 }, { at: beforeMidnight, value: 90 }]);
+  assert.deepEqual(stats.map(({ date, minimum, maximum }) => [date, minimum, maximum]), [
+    ['2026-11-01', 90, 90], ['2026-11-02', 130, 130],
+  ]);
+  const utcCrossing = new Date('2026-11-02T01:30:00.000Z');
+  const expectedLocalDate = [utcCrossing.getFullYear(), String(utcCrossing.getMonth() + 1).padStart(2, '0'),
+    String(utcCrossing.getDate()).padStart(2, '0')].join('-');
+  assert.equal(aggregateDailyGlucose([{ at: utcCrossing.toISOString(), value: 80 }])[0].date, expectedLocalDate);
+});
+test('sem registros retorna lista vazia e não cria dias sem medição', () => {
+  assert.deepEqual(aggregateDailyGlucose([]), []);
+});
+test('valores do gráfico são os valores calculados, nas três séries em mg/dL', async () => {
+  const stats = aggregateDailyGlucose([
+    { at: '2026-11-02T14:00:00Z', value: 180 }, { at: '2026-11-02T12:00:00Z', value: 70 },
+  ]);
+  assert.deepEqual(stats.map((day) => [day.minimum, day.median, day.maximum]), [[70, 125, 180]]);
+  const source = await import('node:fs/promises');
+  const component = await source.readFile(new URL('../src/features/dashboard/components/DailyGlucoseStatisticsChart.tsx', import.meta.url), 'utf8');
+  for (const series of ['minimum', 'median', 'maximum']) assert.ok(component.includes(`key: '${series}'`));
 });
 test('resposta não é alterada', () => {
   const data = full(); const before = structuredClone(data); toDashboardSummary(data); assert.deepEqual(data, before);

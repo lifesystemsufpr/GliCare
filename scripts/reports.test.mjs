@@ -19,7 +19,7 @@ registerHooks({
 process.env.EXPO_PUBLIC_API_URL = 'https://api.example.test/api';
 process.env.TZ = 'America/Sao_Paulo';
 const { buildReport, groupReportRowsByLocalDay } = await import('../src/features/reports/services/report-model.ts');
-const { toDashboardSummary } = await import('../src/features/dashboard/services/dashboard-model.ts');
+const { aggregateDailyGlucose, toDashboardSummary } = await import('../src/features/dashboard/services/dashboard-model.ts');
 const { reportHtml, escapeHtml } = await import('../src/features/reports/services/report-html.ts');
 const { exportPdf } = await import('../src/features/reports/services/report-export-core.ts');
 const { exportReport: printWeb } = await import('../src/features/reports/services/report-export.web.ts');
@@ -36,7 +36,8 @@ const dashboardApi = (total = 1) => ({
   mediaGlicemia: total ? 100 : null,
   maiorValor: total ? { valor: 100, dataHora: new Date(2026, 0, 1, 8).toISOString(), momento: 'JEJUM' } : null,
   menorValor: total ? { valor: 100, dataHora: new Date(2026, 0, 1, 8).toISOString(), momento: 'JEJUM' } : null,
-  glicemiaAoLongoDoDia: [], insulinaTotalDiaria: total ? [{ data: '2026-01-02', totalUi: 10, quantidade: 1 }] : [],
+  glicemiaAoLongoDoDia: total ? [{ valor: 100, dataHora: new Date(2026, 0, 1, 8).toISOString(), momento: 'JEJUM' }] : [],
+  insulinaTotalDiaria: total ? [{ data: '2026-01-02', totalUi: 10, quantidade: 1 }] : [],
   distribuicaoLeituras: { total, muitoBaixa: band(0, 0), baixa: band(0, 0), noAlvo: band(total, total ? 100 : null), alta: band(0, 0), muitoAlta: band(0, 0) },
   mediaPorMomento: [],
 });
@@ -62,7 +63,9 @@ test('ordena grupos em ordem decrescente sem reordenar ou perder registros', () 
   const groups = groupReportRowsByLocalDay(rows);
 
   assert.deepEqual(groups.map((group) => group.date.getDate()), [3, 2, 1]);
-  assert.deepEqual(groups.flatMap((group) => group.rows.map((row) => row.id)), rows.map((row) => row.id));
+  assert.deepEqual(groups.flatMap((group) => group.rows.map((row) => row.id)), [
+    'insulin:newer-first', 'insulin:newer-second', 'glucose:middle', 'glucose:older-late', 'glucose:older-first',
+  ]);
   assert.equal(groups.reduce((count, group) => count + group.rows.length, 0), rows.length);
 });
 
@@ -83,6 +86,58 @@ test('observações vêm do histórico da API; ausentes não são inventadas', (
 test('resumo vem do Dashboard da API', () => {
   const result = buildReport(records, dashboard(), period, now);
   assert.deepEqual(result.summary, { measurements: 1, applications: 1, mean: 100, min: 100, max: 100 });
+});
+test('relatório usa exatamente a função compartilhada e os pontos do Dashboard', () => {
+  const readings = [
+    { at: '2026-01-03T14:00:00.000Z', value: 180 },
+    { at: '2026-01-01T12:00:00.000Z', value: 70 },
+    { at: '2026-01-01T13:00:00.000Z', value: 100 },
+    { at: '2026-01-01T14:00:00.000Z', value: 180 },
+  ];
+  const summary = { ...dashboard(), readings };
+  const report = buildReport(records, summary, period, now);
+  assert.deepEqual(report.dailyGlucose, aggregateDailyGlucose(readings));
+  assert.deepEqual(report.dailyGlucose.map(({ minimum, median, maximum }) => [minimum, median, maximum]), [
+    [70, 100, 180], [180, 180, 180],
+  ]);
+});
+test('PDF calcula o calendário local para timestamps próximos à meia-noite UTC', () => {
+  const reading = { at: '2026-01-02T02:30:00.000Z', value: 88 };
+  const report = buildReport(records, { ...dashboard(), readings: [reading] }, period, now);
+  assert.equal(report.dailyGlucose[0].date, '2026-01-01');
+  assert.equal(report.dailyGlucose[0].label, '01/01');
+});
+test('estatísticas em HTML incluem gráfico SVG, unidade e tabela diária legível', () => {
+  const readings = [
+    { at: '2026-01-01T12:00:00.000Z', value: 70 }, { at: '2026-01-01T13:00:00.000Z', value: 130 },
+    { at: '2026-01-01T14:00:00.000Z', value: 180 }, { at: '2026-01-03T14:00:00.000Z', value: 95 },
+  ];
+  const html = reportHtml(buildReport(records, { ...dashboard(), readings }, period, now), 'Teste');
+  assert.match(html, /<svg class="daily-svg"/); assert.match(html, /Estatísticas diárias \(mg\/dL\)/);
+  assert.match(html, /<th>Mediana<\/th>/); assert.match(html, /<td>70<\/td><td>130<\/td><td>180<\/td>/);
+  assert.equal((html.match(/class="daily-chart"/g) ?? []).length, 1);
+});
+test('PDF mantém valores muito elevados na escala e na tabela diária', () => {
+  const value = 123456789012345;
+  const readings = [{ at: '2026-01-01T12:00:00.000Z', value }];
+  const html = reportHtml(buildReport(records, { ...dashboard(), readings }, period, now), 'Teste');
+  assert.match(html, /123\.456\.789\.012\.345/);
+  assert.match(html, /1,2e14/);
+  assert.match(html, /<svg class="daily-svg"/);
+});
+test('gráfico respeita um dia, vários blocos e ausência de registros', () => {
+  const oneDay = [{ at: '2026-01-01T12:00:00.000Z', value: 107 }];
+  const oneHtml = reportHtml(buildReport(records, { ...dashboard(), readings: oneDay }, period, now), 'Teste');
+  assert.match(oneHtml, /<td>107<\/td><td>107<\/td><td>107<\/td>/);
+  const manyDays = Array.from({ length: 10 }, (_, index) => ({
+    at: new Date(2026, 0, index + 1, 12).toISOString(), value: index + 80,
+  }));
+  const longPeriod = { start: '2026-01-01', end: '2026-01-12' };
+  const manyHtml = reportHtml(buildReport(records, { ...dashboard(), readings: manyDays }, longPeriod, new Date(2026, 0, 20)), 'Teste');
+  assert.equal((manyHtml.match(/class="daily-chart"/g) ?? []).length, 2);
+  assert.match(manyHtml, /1\/2/); assert.match(manyHtml, /2\/2/);
+  const emptyHtml = reportHtml(buildReport([], dashboard(0), period, now), 'Teste');
+  assert.doesNotMatch(emptyHtml, /class="daily-chart"|<svg class="daily-svg"/);
 });
 test('período sem registros permanece vazio e exportável', () => {
   const result = buildReport([], dashboard(0), period, now);
@@ -106,7 +161,13 @@ test('HTML escapa nome, tipo e observações, sem executar conteúdo informado p
 test('HTML exporta todos os registros, independentemente do limite da prévia', () => {
   const result = buildReport(Array.from({ length: 60 }, (_, index) => g(String(index), 1, { observacao: 'linha-' + index })), dashboard(), period, now);
   const html = reportHtml(result, 'Teste');
-  assert.equal((html.match(/<tr>/g) ?? []).length, 61); assert.match(html, /linha-59/);
+  const recordsSection = html.split('<h2>Glicemias e aplicações de insulina</h2>')[1];
+  assert.equal((recordsSection.match(/<tr>/g) ?? []).length, 61); assert.match(recordsSection, /linha-59/);
+});
+test('HTML preserva a tabela anterior e o resumo do relatório', () => {
+  const html = reportHtml(buildReport(records, dashboard(), period, now), 'Teste');
+  assert.match(html, /Resumo do período/); assert.match(html, /Glicemias e aplicações de insulina/);
+  assert.match(html, /<th>Data e hora<\/th>/); assert.match(html, /<strong>100 mg\/dL<\/strong>/);
 });
 test('HTML é autocontido, não inclui tokens, IDs internos ou recursos externos', () => {
   const html = reportHtml(buildReport(records, dashboard(), period, now), 'Teste');

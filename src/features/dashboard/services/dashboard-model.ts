@@ -19,6 +19,16 @@ export type DashboardApiResponse = {
   mediaPorMomento: { momento: ApiMoment; media: number; quantidade: number }[];
 };
 export type Reading = { at: string; label: string; value: number; moment: string };
+/** Estatísticas de glicemia de um dia civil local, em mg/dL. */
+export type DailyGlucoseStatistics = {
+  /** Chave do dia no fuso local do aparelho (AAAA-MM-DD). */
+  date: string;
+  /** Rótulo local legível para gráficos. */
+  label: string;
+  minimum: number;
+  median: number;
+  maximum: number;
+};
 export type Extreme = { value: number; at: string; moment: string };
 export type Band = { key: string; label: string; count: number; percentage: number | null };
 export type DashboardSummary = {
@@ -29,6 +39,35 @@ export type DashboardSummary = {
   insulinDaily: { date: string; label: string; totalUi: number; count: number }[];
   readings: Reading[];
 };
+
+/**
+ * Agrupa leituras por dia local e calcula mínimo, mediana e máximo (mg/dL).
+ * Recebe valores e timestamps ISO; retorna dias cronológicos sem preencher dias
+ * vazios. A mediana de uma quantidade par é a média dos dois valores centrais.
+ */
+export function aggregateDailyGlucose(readings: Pick<Reading, 'at' | 'value'>[]): DailyGlucoseStatistics[] {
+  const grouped = new Map<string, number[]>();
+  for (const reading of readings) {
+    const instant = new Date(reading.at);
+    if (!Number.isFinite(instant.getTime()) || !Number.isFinite(reading.value) || reading.value <= 0) {
+      throw new Error('A API retornou uma glicemia inválida.');
+    }
+    const date = dayKey(instant);
+    const values = grouped.get(date) ?? [];
+    values.push(reading.value);
+    grouped.set(date, values);
+  }
+  return [...grouped.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([date, values]) => {
+    const sorted = [...values].sort((left, right) => left - right);
+    const middle = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+    return {
+      date,
+      label: new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+      minimum: sorted[0], median, maximum: sorted[sorted.length - 1],
+    };
+  });
+}
 
 function parseDay(value: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
