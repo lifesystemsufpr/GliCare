@@ -8,8 +8,9 @@ import { colors } from '@/shared/theme';
 import { errorMessage } from '@/shared/api/errors';
 import { formatBirthDateInput } from '@/features/auth/services/auth-contract';
 import { GlucoseReadingsChart } from '../components/GlucoseReadingsChart';
+import { DailyGlucoseStatisticsChart } from '../components/DailyGlucoseStatisticsChart';
 import { loadDashboard } from '../services/dashboard-service';
-import { displayDay, periodDays, periodInput, presetPeriod, type DashboardSummary, type Period } from '../services/dashboard-model';
+import { aggregateDailyGlucose, displayDay, periodDays, periodInput, presetPeriod, type DashboardSummary, type Period } from '../services/dashboard-model';
 
 function Metric({ label, value }: { label: string; value: string }) {
   return <View style={styles.metric}><Text>{label}</Text><Text style={styles.value}>{value}</Text></View>;
@@ -82,6 +83,7 @@ export function DashboardScreen() {
           </View>)}
         </View>
         <GlucoseReadingsChart data={summary.readings} />
+        <DailyGlucoseStatisticsChart data={aggregateDailyGlucose(summary.readings)} />
         <View style={styles.filter}>
           <Text style={styles.subheading}>Média por momento do dia</Text>
           {summary.byMoment.map((item) => <View key={item.moment} style={styles.row}>
